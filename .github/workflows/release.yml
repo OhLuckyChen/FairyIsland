@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  update-homebrew:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_ENV
+
+      - name: Download DMG from release
+        run: |
+          curl -L \
+            "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/fairyisland.dmg" \
+            -o fairyisland.dmg
+
+      - name: Compute SHA256
+        run: echo "SHA256=$(sha256sum fairyisland.dmg | awk '{print $1}')" >> $GITHUB_ENV
+
+      - name: Clone homebrew-tap
+        run: |
+          git clone "https://x-access-token:${{ secrets.HOMEBREW_TAP_TOKEN }}@github.com/wxtsky/homebrew-tap.git" homebrew-tap
+
+      - name: Update Cask formula
+        run: |
+          mkdir -p homebrew-tap/Casks
+          cat > homebrew-tap/Casks/fairyisland.rb <<'CASK_EOF'
+          cask "fairyisland" do
+            version "VERSION_PLACEHOLDER"
+            sha256 "SHA256_PLACEHOLDER"
+
+            url "https://github.com/${{ github.repository }}/releases/download/v#{version}/fairyisland.dmg"
+            name "fairyisland"
+            desc "Menu bar companion for Claude Code, Codex, Gemini CLI and more"
+            homepage "https://github.com/${{ github.repository }}"
+
+            app "fairyisland.app"
+
+            zap trash: [
+              "~/.fairyisland",
+            ]
+          end
+          CASK_EOF
+          sed -i "s/VERSION_PLACEHOLDER/${VERSION}/" homebrew-tap/Casks/fairyisland.rb
+          sed -i "s/SHA256_PLACEHOLDER/${SHA256}/" homebrew-tap/Casks/fairyisland.rb
+          sed -i 's/^          //' homebrew-tap/Casks/fairyisland.rb
+
+      - name: Commit and push to homebrew-tap
+        run: |
+          cd homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/fairyisland.rb
+          git commit -m "Update fairyisland to ${VERSION}"
+          git push
